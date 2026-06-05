@@ -1,0 +1,4 @@
+transit_cache/
+cache/
+__pycache__/
+*.pyc
