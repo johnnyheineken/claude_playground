@@ -38,7 +38,7 @@ CITIES = {
 
 BG_COLOR = "#F5F0E8"
 BOUNDARY_COLOR = "#2C2C2C"
-HOST_TRANSIT_COLOR = "#BBBBBB"
+HOST_TRANSIT_COLOR = "#8A8A8A"
 
 
 # ---------------------------------------------------------------------------
@@ -195,13 +195,25 @@ def fetch_boundary(city, country, clat, clon):
 # Drawing helpers
 # ---------------------------------------------------------------------------
 
-def draw_routes(ax, routes, color, subway_lw=1.8, tram_lw=0.9, alpha=0.9, zorder=5):
+def draw_routes(ax, routes, color, subway_lw=1.5, tram_lw=0.75, alpha=0.9, zorder=5):
+    """Host and overlay MUST share line weights, else the heavier-drawn network
+    reads as larger regardless of its true extent."""
     for pts in routes.get("subway", []):
         ax.plot([p[0] for p in pts], [p[1] for p in pts],
                 color=color, lw=subway_lw, alpha=alpha, zorder=zorder, solid_capstyle="round")
     for pts in routes.get("tram", []):
         ax.plot([p[0] for p in pts], [p[1] for p in pts],
-                color=color, lw=tram_lw, alpha=alpha * 0.85, zorder=zorder, solid_capstyle="round")
+                color=color, lw=tram_lw, alpha=alpha, zorder=zorder, solid_capstyle="round")
+
+
+def draw_rings(ax, radii_km=(5, 10, 20, 30), label=True, fontsize=6.5):
+    for r in radii_km:
+        ax.add_patch(plt.Circle((0, 0), r * 1000, fill=False, color="#9A9086",
+                                lw=0.6, ls=(0, (3, 4)), alpha=0.75, zorder=2))
+        if label:
+            ax.text(0, r * 1000 + 500, f"{r} km", ha="center", va="bottom",
+                    fontsize=fontsize, color="#8A8078", alpha=0.9, zorder=2)
+
 
 
 def draw_boundary(ax, rings, color=BOUNDARY_COLOR, lw=1.5, fill_color="#E8E0D0", fill_alpha=0.3, zorder=3):
@@ -245,15 +257,15 @@ def plot_single(host_city, overlay_city, path):
     hbnd = fetch_boundary(host_city, host["country"], host["lat"], host["lon"])
     draw_boundary(ax, hbnd)
 
-    # host transit (faded reference)
+    draw_rings(ax)
+
+    # host transit — same line weights as overlay, only colour differs
     hroutes = fetch_routes(host_city, host["lat"], host["lon"], host["radius_km"])
-    draw_routes(ax, hroutes, HOST_TRANSIT_COLOR,
-                subway_lw=0.9, tram_lw=0.5, alpha=0.5, zorder=4)
+    draw_routes(ax, hroutes, HOST_TRANSIT_COLOR, alpha=0.85, zorder=4)
 
     # overlay transit
     oroutes = fetch_routes(overlay_city, overlay["lat"], overlay["lon"], overlay["radius_km"])
-    draw_routes(ax, oroutes, overlay["color"],
-                subway_lw=2.0, tram_lw=1.0, alpha=0.92, zorder=5)
+    draw_routes(ax, oroutes, overlay["color"], alpha=0.85, zorder=5)
 
     ax.set_xlim(-view_m, view_m)
     ax.set_ylim(-view_m, view_m)
@@ -308,13 +320,15 @@ def plot_grid(pairs, title, path, view_m=38_000):
         hbnd = fetch_boundary(host_city, host["country"], host["lat"], host["lon"])
         draw_boundary(ax, hbnd, lw=1.0)
 
+        draw_rings(ax, label=(idx == 0))
+
         hroutes = fetch_routes(host_city, host["lat"], host["lon"], host["radius_km"])
         draw_routes(ax, hroutes, HOST_TRANSIT_COLOR,
-                    subway_lw=0.7, tram_lw=0.4, alpha=0.45, zorder=4)
+                    subway_lw=1.2, tram_lw=0.6, alpha=0.8, zorder=4)
 
         oroutes = fetch_routes(overlay_city, overlay["lat"], overlay["lon"], overlay["radius_km"])
         draw_routes(ax, oroutes, overlay["color"],
-                    subway_lw=1.6, tram_lw=0.8, alpha=0.92, zorder=5)
+                    subway_lw=1.2, tram_lw=0.6, alpha=0.8, zorder=5)
 
         ax.set_xlim(-view_m, view_m)
         ax.set_ylim(-view_m, view_m)
@@ -343,7 +357,49 @@ def plot_grid(pairs, title, path, view_m=38_000):
 # Main
 # ---------------------------------------------------------------------------
 
+def verify_scale():
+    """Assert the local projection preserves true ground distance, then report
+    each network's real extent so the maps can be checked against known values."""
+    def haversine(la1, lo1, la2, lo2):
+        R = 6371008.8
+        p1, p2 = math.radians(la1), math.radians(la2)
+        a = (math.sin((p2 - p1) / 2) ** 2
+             + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lo2 - lo1) / 2) ** 2)
+        return 2 * R * math.asin(math.sqrt(a))
+
+    print("Projection check (local equirectangular vs. haversine):")
+    worst = 0.0
+    for name, c in CITIES.items():
+        for dx_deg, dy_deg in ((0.30, 0.0), (0.0, 0.30), (0.25, 0.25)):
+            la2, lo2 = c["lat"] + dy_deg, c["lon"] + dx_deg
+            px, py = to_meters(la2, lo2, c["lat"], c["lon"])
+            proj = math.hypot(px, py)
+            true = haversine(c["lat"], c["lon"], la2, lo2)
+            worst = max(worst, abs(proj - true) / true)
+    print(f"  max error across all cities/offsets: {worst*100:.2f}%")
+    assert worst < 0.01, "projection error exceeds 1% — maps would be misleading"
+
+    print("\nMeasured network extents (km, E-W x N-S):")
+    print(f"  {'city':10} {'boundary':>14} {'subway':>14} {'tram':>14}")
+    for name, c in CITIES.items():
+        routes = fetch_routes(name, c["lat"], c["lon"], c["radius_km"])
+        bnd = fetch_boundary(name, c["country"], c["lat"], c["lon"])
+
+        def ext(lists):
+            xs = [p[0] for l in lists for p in l]
+            ys = [p[1] for l in lists for p in l]
+            if not xs:
+                return "     —      "
+            return f"{(max(xs)-min(xs))/1000:5.1f} x {(max(ys)-min(ys))/1000:5.1f}"
+
+        print(f"  {name:10} {ext(bnd) if bnd else '     —      ':>14} "
+              f"{ext(routes['subway']):>14} {ext(routes['tram']):>14}")
+    print()
+
+
 def main():
+    verify_scale()
+
     others = ["London", "Athens", "Vienna", "Budapest", "Berlin", "Munich"]
 
     prague_on_others = [("London", "Prague"), ("Athens", "Prague"), ("Vienna", "Prague"),
