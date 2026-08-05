@@ -27,10 +27,11 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
 CITIES = {
-    "Prague":   {"lat": 50.0755, "lon": 14.4378, "country": "Czech Republic",  "color": "#CC0000", "radius_km": 28},
-    # include_rail pulls route=train + route=light_rail (Elizabeth line, Overground,
-    # Thameslink, DLR). Off elsewhere by default: it changes what "the network"
-    # means, so enabling it for one city only makes size comparisons uneven.
+    # include_rail pulls route=train + route=light_rail — Esko for Prague,
+    # Elizabeth line / Overground / Thameslink / DLR for London. Enabled for
+    # both so the size comparison stays like-for-like; leaving it on for only
+    # one city would silently change what "the network" means between them.
+    "Prague":   {"lat": 50.0755, "lon": 14.4378, "country": "Czech Republic",  "color": "#CC0000", "radius_km": 28, "include_rail": True},
     "London":   {"lat": 51.5074, "lon": -0.1278,  "country": "United Kingdom",   "color": "#003087", "radius_km": 50, "include_rail": True},
     "Athens":   {"lat": 37.9838, "lon": 23.7275,  "country": "Greece",           "color": "#1B6CA8", "radius_km": 28},
     "Vienna":   {"lat": 48.2082, "lon": 16.3738,  "country": "Austria",          "color": "#C55A11", "radius_km": 28},
@@ -278,9 +279,11 @@ def draw_routes(ax, routes, color, subway_lw=1.5, tram_lw=0.75, alpha=0.9, zorde
                 color=color, lw=tram_lw, alpha=alpha, zorder=zorder, solid_capstyle="round")
 
 
-def draw_rail(ax, segs, color, lw=0.55, alpha=0.5, zorder=3.5):
+def draw_rail(ax, segs, color, lw=0.45, alpha=0.3, zorder=3.5):
     """Suburban/heavy rail: thinner and fainter than metro so it reads as
-    context rather than competing with the rapid-transit network."""
+    context rather than competing with the rapid-transit network. Kept well
+    faded — there are ~10k London rail segments vs ~2.4k metro/tram ones, so
+    at equal weight the suburban web would swamp the network being compared."""
     for pts in segs:
         ax.plot([p[0] for p in pts], [p[1] for p in pts],
                 color=color, lw=lw, alpha=alpha, zorder=zorder, solid_capstyle="round")
@@ -370,13 +373,13 @@ def plot_single(host_city, overlay_city, path):
                label=f"{overlay_city} (subway + tram)"),
     ]
     if overlay.get("include_rail"):
-        legend_elements.append(Line2D([0], [0], color=overlay["color"], lw=0.9, alpha=0.6,
-                                      label=f"{overlay_city} rail (Elizabeth, Overground, DLR…)"))
+        legend_elements.append(Line2D([0], [0], color=overlay["color"], lw=0.8, alpha=0.4,
+                                      label=f"{overlay_city} suburban rail"))
     legend_elements.append(Line2D([0], [0], color=HOST_TRANSIT_COLOR, lw=1.5,
                                   label=f"{host_city} (subway + tram)"))
     if host.get("include_rail"):
-        legend_elements.append(Line2D([0], [0], color=HOST_TRANSIT_COLOR, lw=0.9, alpha=0.6,
-                                      label=f"{host_city} rail (Elizabeth, Overground, DLR…)"))
+        legend_elements.append(Line2D([0], [0], color=HOST_TRANSIT_COLOR, lw=0.8, alpha=0.4,
+                                      label=f"{host_city} suburban rail"))
     legend_elements.append(Line2D([0], [0], color=BOUNDARY_COLOR, lw=1.5,
                                   label=f"{host_city} boundary"))
     ax.legend(handles=legend_elements, loc="lower right", fontsize=8,
