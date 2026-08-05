@@ -31,18 +31,20 @@ CITIES = {
     # Elizabeth line / Overground / Thameslink / DLR for London. Enabled for
     # both so the size comparison stays like-for-like; leaving it on for only
     # one city would silently change what "the network" means between them.
-    "Prague":   {"lat": 50.0755, "lon": 14.4378, "country": "Czech Republic",  "color": "#CC0000", "radius_km": 28, "include_rail": True},
-    "London":   {"lat": 51.5074, "lon": -0.1278,  "country": "United Kingdom",   "color": "#003087", "radius_km": 50, "include_rail": True},
-    "Athens":   {"lat": 37.9838, "lon": 23.7275,  "country": "Greece",           "color": "#1B6CA8", "radius_km": 28},
-    "Vienna":   {"lat": 48.2082, "lon": 16.3738,  "country": "Austria",          "color": "#C55A11", "radius_km": 28},
-    "Budapest": {"lat": 47.4979, "lon": 19.0402,  "country": "Hungary",          "color": "#7B1FA2", "radius_km": 28},
-    "Berlin":   {"lat": 52.5200, "lon": 13.4050,  "country": "Germany",          "color": "#00796B", "radius_km": 35},
-    "Munich":   {"lat": 48.1351, "lon": 11.5820,  "country": "Germany",          "color": "#2E7D32", "radius_km": 28},
+    "Prague":   {"lat": 50.0755, "lon": 14.4378, "country": "Czech Republic",  "color": "#B24A3E", "radius_km": 28, "include_rail": True},
+    "London":   {"lat": 51.5074, "lon": -0.1278,  "country": "United Kingdom",   "color": "#39627F", "radius_km": 50, "include_rail": True},
+    "Athens":   {"lat": 37.9838, "lon": 23.7275,  "country": "Greece",           "color": "#3D7A9B", "radius_km": 28},
+    "Vienna":   {"lat": 48.2082, "lon": 16.3738,  "country": "Austria",          "color": "#C0743C", "radius_km": 28},
+    "Budapest": {"lat": 47.4979, "lon": 19.0402,  "country": "Hungary",          "color": "#7C5A8C", "radius_km": 28},
+    "Berlin":   {"lat": 52.5200, "lon": 13.4050,  "country": "Germany",          "color": "#357F6E", "radius_km": 35},
+    "Munich":   {"lat": 48.1351, "lon": 11.5820,  "country": "Germany",          "color": "#5D8552", "radius_km": 28},
 }
 
-BG_COLOR = "#F5F0E8"
-BOUNDARY_COLOR = "#2C2C2C"
-HOST_TRANSIT_COLOR = "#8A8A8A"
+# Warm paper ground; everything else is tuned to sit on it without vibrating.
+BG_COLOR = "#F4EFE5"
+BOUNDARY_COLOR = "#3A362F"
+FILL_COLOR = "#E9E1D2"
+RING_COLOR = "#BCB1A0"
 
 
 # ---------------------------------------------------------------------------
@@ -269,8 +271,8 @@ def fetch_boundary(city, country, clat, clon):
 # ---------------------------------------------------------------------------
 
 def draw_routes(ax, routes, color, subway_lw=1.5, tram_lw=0.75, alpha=0.9, zorder=5):
-    """Host and overlay MUST share line weights, else the heavier-drawn network
-    reads as larger regardless of its true extent."""
+    """Metro drawn heavier than tram. Weights are fixed rather than per-city so
+    a network never reads as larger merely because it was drawn thicker."""
     for pts in routes.get("subway", []):
         ax.plot([p[0] for p in pts], [p[1] for p in pts],
                 color=color, lw=subway_lw, alpha=alpha, zorder=zorder, solid_capstyle="round")
@@ -291,15 +293,14 @@ def draw_rail(ax, segs, color, lw=0.45, alpha=0.3, zorder=3.5):
 
 def draw_rings(ax, radii_km=(5, 10, 20, 30), label=True, fontsize=6.5):
     for r in radii_km:
-        ax.add_patch(plt.Circle((0, 0), r * 1000, fill=False, color="#9A9086",
-                                lw=0.6, ls=(0, (3, 4)), alpha=0.75, zorder=2))
+        ax.add_patch(plt.Circle((0, 0), r * 1000, fill=False, color=RING_COLOR,
+                                lw=0.5, ls=(0, (2, 5)), alpha=0.6, zorder=2))
         if label:
             ax.text(0, r * 1000 + 500, f"{r} km", ha="center", va="bottom",
-                    fontsize=fontsize, color="#8A8078", alpha=0.9, zorder=2)
+                    fontsize=fontsize, color=RING_COLOR, alpha=0.95, zorder=2)
 
 
-
-def draw_boundary(ax, rings, color=BOUNDARY_COLOR, lw=1.5, fill_color="#E8E0D0", fill_alpha=0.3, zorder=3):
+def draw_boundary(ax, rings, color=BOUNDARY_COLOR, lw=1.3, fill_color=FILL_COLOR, fill_alpha=0.55, zorder=3):
     if not rings:
         return
     outer = rings[0]
@@ -314,11 +315,11 @@ def draw_boundary(ax, rings, color=BOUNDARY_COLOR, lw=1.5, fill_color="#E8E0D0",
 def add_scale_bar(ax, view_m):
     x0 = -view_m * 0.87
     y0 = -view_m * 0.91
-    ax.plot([x0, x0 + 10_000], [y0, y0], color="#333333", lw=2, zorder=10)
-    ax.plot([x0, x0], [y0 - 400, y0 + 400], color="#333333", lw=1.5, zorder=10)
-    ax.plot([x0 + 10_000, x0 + 10_000], [y0 - 400, y0 + 400], color="#333333", lw=1.5, zorder=10)
+    ax.plot([x0, x0 + 10_000], [y0, y0], color=BOUNDARY_COLOR, lw=1.8, zorder=10)
+    ax.plot([x0, x0], [y0 - 400, y0 + 400], color=BOUNDARY_COLOR, lw=1.3, zorder=10)
+    ax.plot([x0 + 10_000, x0 + 10_000], [y0 - 400, y0 + 400], color=BOUNDARY_COLOR, lw=1.3, zorder=10)
     ax.text(x0 + 5_000, y0 - 900, "10 km",
-            ha="center", va="top", fontsize=7, color="#333333", zorder=10)
+            ha="center", va="top", fontsize=7, color=BOUNDARY_COLOR, zorder=10)
 
 
 # ---------------------------------------------------------------------------
@@ -342,19 +343,14 @@ def plot_single(host_city, overlay_city, path):
 
     draw_rings(ax)
 
-    # host transit — same line weights as overlay, only colour differs
-    if host.get("include_rail"):
-        draw_rail(ax, fetch_rail(host_city, host["lat"], host["lon"], host["radius_km"]),
-                  HOST_TRANSIT_COLOR, zorder=3.5)
-    hroutes = fetch_routes(host_city, host["lat"], host["lon"], host["radius_km"])
-    draw_routes(ax, hroutes, HOST_TRANSIT_COLOR, alpha=0.85, zorder=4)
-
-    # overlay transit
+    # Only the OVERLAY city's network is drawn. The host contributes its
+    # outline alone — drawing both networks at once was the thing making these
+    # unreadable, and the comparison the map is making is overlay-vs-boundary.
     if overlay.get("include_rail"):
         draw_rail(ax, fetch_rail(overlay_city, overlay["lat"], overlay["lon"], overlay["radius_km"]),
                   overlay["color"], zorder=4.5)
     oroutes = fetch_routes(overlay_city, overlay["lat"], overlay["lon"], overlay["radius_km"])
-    draw_routes(ax, oroutes, overlay["color"], alpha=0.85, zorder=5)
+    draw_routes(ax, oroutes, overlay["color"], alpha=0.9, zorder=5)
 
     ax.set_xlim(-view_m, view_m)
     ax.set_ylim(-view_m, view_m)
@@ -369,21 +365,16 @@ def plot_single(host_city, overlay_city, path):
     )
 
     legend_elements = [
-        Line2D([0], [0], color=overlay["color"], lw=2.5,
-               label=f"{overlay_city} (subway + tram)"),
+        Line2D([0], [0], color=overlay["color"], lw=2.2,
+               label=f"{overlay_city} metro + tram"),
     ]
     if overlay.get("include_rail"):
-        legend_elements.append(Line2D([0], [0], color=overlay["color"], lw=0.8, alpha=0.4,
+        legend_elements.append(Line2D([0], [0], color=overlay["color"], lw=0.8, alpha=0.45,
                                       label=f"{overlay_city} suburban rail"))
-    legend_elements.append(Line2D([0], [0], color=HOST_TRANSIT_COLOR, lw=1.5,
-                                  label=f"{host_city} (subway + tram)"))
-    if host.get("include_rail"):
-        legend_elements.append(Line2D([0], [0], color=HOST_TRANSIT_COLOR, lw=0.8, alpha=0.4,
-                                      label=f"{host_city} suburban rail"))
-    legend_elements.append(Line2D([0], [0], color=BOUNDARY_COLOR, lw=1.5,
-                                  label=f"{host_city} boundary"))
+    legend_elements.append(Line2D([0], [0], color=BOUNDARY_COLOR, lw=1.3,
+                                  label=f"{host_city} city limits"))
     ax.legend(handles=legend_elements, loc="lower right", fontsize=8,
-              framealpha=0.85, facecolor=BG_COLOR, edgecolor="#AAAAAA")
+              framealpha=0.9, facecolor=BG_COLOR, edgecolor=RING_COLOR)
 
     ax.text(0.01, 0.01, "Data: © OpenStreetMap contributors", transform=ax.transAxes,
             fontsize=6, color="#888888", va="bottom")
@@ -417,13 +408,13 @@ def plot_grid(pairs, title, path, view_m=38_000):
 
         draw_rings(ax, label=(idx == 0))
 
-        hroutes = fetch_routes(host_city, host["lat"], host["lon"], host["radius_km"])
-        draw_routes(ax, hroutes, HOST_TRANSIT_COLOR,
-                    subway_lw=1.2, tram_lw=0.6, alpha=0.8, zorder=4)
-
+        # overlay only — see plot_single
+        if overlay.get("include_rail"):
+            draw_rail(ax, fetch_rail(overlay_city, overlay["lat"], overlay["lon"],
+                                     overlay["radius_km"]), overlay["color"], zorder=4.5)
         oroutes = fetch_routes(overlay_city, overlay["lat"], overlay["lon"], overlay["radius_km"])
         draw_routes(ax, oroutes, overlay["color"],
-                    subway_lw=1.2, tram_lw=0.6, alpha=0.8, zorder=5)
+                    subway_lw=1.2, tram_lw=0.6, alpha=0.9, zorder=5)
 
         ax.set_xlim(-view_m, view_m)
         ax.set_ylim(-view_m, view_m)
@@ -434,9 +425,9 @@ def plot_grid(pairs, title, path, view_m=38_000):
 
         # tiny scale bar
         x0, y0 = -view_m * 0.87, -view_m * 0.91
-        ax.plot([x0, x0 + 10_000], [y0, y0], color="#555", lw=1.5, zorder=10)
+        ax.plot([x0, x0 + 10_000], [y0, y0], color=BOUNDARY_COLOR, lw=1.3, zorder=10)
         ax.text(x0 + 5_000, y0 - 900, "10 km", ha="center", va="top",
-                fontsize=6, color="#555", zorder=10)
+                fontsize=6, color=BOUNDARY_COLOR, zorder=10)
 
     for idx in range(n, len(axf)):
         axf[idx].set_visible(False)
