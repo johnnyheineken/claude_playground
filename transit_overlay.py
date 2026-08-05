@@ -28,7 +28,10 @@ OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
 CITIES = {
     "Prague":   {"lat": 50.0755, "lon": 14.4378, "country": "Czech Republic",  "color": "#CC0000", "radius_km": 28},
-    "London":   {"lat": 51.5074, "lon": -0.1278,  "country": "United Kingdom",   "color": "#003087", "radius_km": 50},
+    # include_rail pulls route=train + route=light_rail (Elizabeth line, Overground,
+    # Thameslink, DLR). Off elsewhere by default: it changes what "the network"
+    # means, so enabling it for one city only makes size comparisons uneven.
+    "London":   {"lat": 51.5074, "lon": -0.1278,  "country": "United Kingdom",   "color": "#003087", "radius_km": 50, "include_rail": True},
     "Athens":   {"lat": 37.9838, "lon": 23.7275,  "country": "Greece",           "color": "#1B6CA8", "radius_km": 28},
     "Vienna":   {"lat": 48.2082, "lon": 16.3738,  "country": "Austria",          "color": "#C55A11", "radius_km": 28},
     "Budapest": {"lat": 47.4979, "lon": 19.0402,  "country": "Hungary",          "color": "#7B1FA2", "radius_km": 28},
@@ -91,6 +94,75 @@ def _overpass_query(query, cache_path):
                 time.sleep(delay)
     print("    All retries failed. Returning empty.")
     return {"elements": []}
+
+
+CLIP_RADIUS_M = 38_000  # matches the plotted view; keeps Eurostar etc. from
+                        # dragging a straight line off to Paris
+
+
+def clip_to_radius(pts, radius_m=CLIP_RADIUS_M):
+    """Split a polyline into the runs of it that lie within radius_m of centre.
+
+    Overpass `out geom` returns each relation's ENTIRE geometry, so a London
+    National Rail query hands back services running to Birmingham and beyond.
+    Without this the map grows long meaningless spokes to the frame edge.
+    """
+    runs, cur = [], []
+    for x, y in pts:
+        if math.hypot(x, y) <= radius_m:
+            cur.append((x, y))
+        elif cur:
+            if len(cur) > 1:
+                runs.append(cur)
+            cur = []
+    if len(cur) > 1:
+        runs.append(cur)
+    return runs
+
+
+def fetch_rail(city, clat, clon, radius_km):
+    """Heavy/light rail (route=train, route=light_rail), clipped to the view."""
+    cache = CACHE_DIR / f"{city.lower()}_rail.pkl"
+    if cache.exists():
+        with open(cache, "rb") as f:
+            return pickle.load(f)
+
+    dlat = radius_km / 111.0
+    dlon = radius_km / (111.0 * math.cos(math.radians(clat)))
+    bb = f"{clat-dlat},{clon-dlon},{clat+dlat},{clon+dlon}"
+    query = f"""
+[out:json][timeout:180];
+(
+  relation[route=train]({bb});
+  relation[route=light_rail]({bb});
+);
+out geom;
+"""
+    raw = _overpass_query(query, CACHE_DIR / f"{city.lower()}_rail_raw.pkl")
+
+    segs, seen = [], set()
+    for el in raw.get("elements", []):
+        if el["type"] != "relation":
+            continue
+        for mb in el.get("members", []):
+            if mb["type"] != "way":
+                continue
+            if mb.get("role", "") in ("platform", "stop", "stop_exit_only", "stop_entry_only"):
+                continue
+            wid = mb.get("ref")
+            if wid in seen:
+                continue
+            geom = mb.get("geometry", [])
+            if len(geom) < 2:
+                continue
+            seen.add(wid)
+            pts = [to_meters(n["lat"], n["lon"], clat, clon) for n in geom]
+            segs.extend(clip_to_radius(pts))
+
+    print(f"    {city}: {len(segs)} rail segments (clipped to {CLIP_RADIUS_M/1000:.0f} km)")
+    with open(cache, "wb") as f:
+        pickle.dump(segs, f)
+    return segs
 
 
 def fetch_routes(city, clat, clon, radius_km):
@@ -206,6 +278,14 @@ def draw_routes(ax, routes, color, subway_lw=1.5, tram_lw=0.75, alpha=0.9, zorde
                 color=color, lw=tram_lw, alpha=alpha, zorder=zorder, solid_capstyle="round")
 
 
+def draw_rail(ax, segs, color, lw=0.55, alpha=0.5, zorder=3.5):
+    """Suburban/heavy rail: thinner and fainter than metro so it reads as
+    context rather than competing with the rapid-transit network."""
+    for pts in segs:
+        ax.plot([p[0] for p in pts], [p[1] for p in pts],
+                color=color, lw=lw, alpha=alpha, zorder=zorder, solid_capstyle="round")
+
+
 def draw_rings(ax, radii_km=(5, 10, 20, 30), label=True, fontsize=6.5):
     for r in radii_km:
         ax.add_patch(plt.Circle((0, 0), r * 1000, fill=False, color="#9A9086",
@@ -260,10 +340,16 @@ def plot_single(host_city, overlay_city, path):
     draw_rings(ax)
 
     # host transit — same line weights as overlay, only colour differs
+    if host.get("include_rail"):
+        draw_rail(ax, fetch_rail(host_city, host["lat"], host["lon"], host["radius_km"]),
+                  HOST_TRANSIT_COLOR, zorder=3.5)
     hroutes = fetch_routes(host_city, host["lat"], host["lon"], host["radius_km"])
     draw_routes(ax, hroutes, HOST_TRANSIT_COLOR, alpha=0.85, zorder=4)
 
     # overlay transit
+    if overlay.get("include_rail"):
+        draw_rail(ax, fetch_rail(overlay_city, overlay["lat"], overlay["lon"], overlay["radius_km"]),
+                  overlay["color"], zorder=4.5)
     oroutes = fetch_routes(overlay_city, overlay["lat"], overlay["lon"], overlay["radius_km"])
     draw_routes(ax, oroutes, overlay["color"], alpha=0.85, zorder=5)
 
@@ -282,11 +368,17 @@ def plot_single(host_city, overlay_city, path):
     legend_elements = [
         Line2D([0], [0], color=overlay["color"], lw=2.5,
                label=f"{overlay_city} (subway + tram)"),
-        Line2D([0], [0], color=HOST_TRANSIT_COLOR, lw=1.5,
-               label=f"{host_city} (subway + tram)"),
-        Line2D([0], [0], color=BOUNDARY_COLOR, lw=1.5,
-               label=f"{host_city} boundary"),
     ]
+    if overlay.get("include_rail"):
+        legend_elements.append(Line2D([0], [0], color=overlay["color"], lw=0.9, alpha=0.6,
+                                      label=f"{overlay_city} rail (Elizabeth, Overground, DLR…)"))
+    legend_elements.append(Line2D([0], [0], color=HOST_TRANSIT_COLOR, lw=1.5,
+                                  label=f"{host_city} (subway + tram)"))
+    if host.get("include_rail"):
+        legend_elements.append(Line2D([0], [0], color=HOST_TRANSIT_COLOR, lw=0.9, alpha=0.6,
+                                      label=f"{host_city} rail (Elizabeth, Overground, DLR…)"))
+    legend_elements.append(Line2D([0], [0], color=BOUNDARY_COLOR, lw=1.5,
+                                  label=f"{host_city} boundary"))
     ax.legend(handles=legend_elements, loc="lower right", fontsize=8,
               framealpha=0.85, facecolor=BG_COLOR, edgecolor="#AAAAAA")
 
